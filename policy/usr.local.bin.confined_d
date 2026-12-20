@@ -1,0 +1,52 @@
+# AppArmor profile for confined_d  (load: apparmor_parser -r policy/usr.local.bin.confined_d)
+#
+# The profile is named "confined_d" and deliberately has NO path attachment.
+# confined_d starts as root, drops to user "confd", sets NO_NEW_PRIVS, loads
+# seccomp, and only THEN switches into this profile by writing
+# "changeprofile confined_d" to /proc/self/attr/current. An attached profile
+# would apply at exec time while we are still root, and "deny capability"
+# would then block setgroups/setgid/setuid.
+#
+# Everything not listed is denied by default (enforce mode). The explicit
+# "deny" lines document intent and win over any allow added later.
+
+#include <tunables/global>
+
+profile confined_d {
+
+  # ---- capabilities: none ------------------------------------------------
+  deny capability,
+
+  # ---- network: TCP over IPv4 only ---------------------------------------
+  network inet stream,
+  deny network inet dgram,
+  deny network inet raw,
+  deny network inet6,
+  deny network unix,
+  deny network netlink,
+  deny network packet,
+
+  # ---- sensitive files ---------------------------------------------------
+  deny /etc/shadow   rwkl,
+  deny /etc/gshadow  rwkl,
+  deny /etc/passwd   wkl,
+  deny /home/**      rwklm,
+  deny /root/**      rwklm,
+
+  # ---- no program execution (no ix / px / cx / ux anywhere) -------------
+  deny /** x,
+
+  # ---- other kernel-facing operations ------------------------------------
+  deny ptrace,
+  deny mount,
+  deny umount,
+  deny pivot_root,
+
+  # ---- what the running daemon needs -------------------------------------
+  # stderr (log) may be /dev/null, a terminal or a file the admin chose
+  /dev/null   rw,
+  /dev/pts/*  rw,
+
+  # read back our own label after changeprofile (self-check); read only
+  owner @{PROC}/@{pid}/attr/{,apparmor/}current r,
+}

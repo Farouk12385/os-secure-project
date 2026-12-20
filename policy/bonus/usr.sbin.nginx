@@ -1,0 +1,53 @@
+# BONUS: AppArmor profile for a static-file nginx (compare with confined_d).
+# Load: apparmor_parser -r policy/bonus/usr.sbin.nginx   (test in a VM only)
+#
+# Unlike confined_d, this profile IS attached to the binary path, so it is
+# applied at exec time while nginx's master process is still root. It therefore
+# has to ALLOW the few capabilities the master needs to bind port 80 and switch
+# its workers to www-data. The profile is inherited by the forked workers.
+
+#include <tunables/global>
+
+/usr/sbin/nginx flags=(attach_disconnected) {
+  #include <abstractions/base>
+
+  # ---- capabilities: only what master needs, nothing else ---------------
+  capability net_bind_service,   # bind :80 / :443
+  capability setuid,             # workers switch to www-data
+  capability setgid,             # also covers setgroups()
+  deny capability dac_override,
+  deny capability sys_admin,
+  deny capability net_raw,
+
+  # ---- network: TCP only (v4 + v6); no raw/packet/netlink ---------------
+  network inet  stream,
+  network inet6 stream,
+  deny network raw,
+  deny network packet,
+  deny network netlink,
+  # add "network inet dgram," only if nginx must resolve upstream names
+
+  # ---- files: read-only content and config, write only logs/pid/tmp -----
+  /usr/sbin/nginx        mr,
+  /etc/nginx/**          r,
+  /etc/ssl/certs/**      r,
+  /var/www/html/**       r,
+  /var/log/nginx/*.log   w,
+  /run/nginx.pid         rw,
+  /var/lib/nginx/**      rw,     # client body / proxy temp files
+
+  # ---- the same denials as confined_d ----------------------------------
+  deny /etc/shadow   rwkl,
+  deny /etc/gshadow  rwkl,
+  deny /etc/passwd   wkl,
+  deny /home/**      rwklmx,
+  deny /root/**      rwklmx,
+  deny /var/www/**   wklx,       # content is never writable or executable by the server
+
+  # ---- exec: only nginx re-exec'ing itself (zero-downtime binary upgrade)
+  /usr/sbin/nginx        ix,
+
+  deny ptrace,
+  deny mount,
+  deny umount,
+}
